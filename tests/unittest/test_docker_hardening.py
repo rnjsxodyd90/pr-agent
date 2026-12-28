@@ -37,6 +37,13 @@ def test_runner_and_development_targets_configure_root(target):
     assert _stage_users()[target] in ("0", "root")
 
 
+def test_gitlab_polling_prepares_state_directory_as_root_and_restores_service_user():
+    content = (ROOT / "docker" / "Dockerfile").read_text()
+    target = content.split("FROM service AS gitlab_polling", 1)[1].split("\nFROM ", 1)[0]
+    state_setup = "RUN mkdir -p /var/lib/pr-agent-poller && chown 10001:10001 /var/lib/pr-agent-poller"
+    assert target.index("USER root") < target.index(state_setup) < target.index("USER 10001:10001")
+
+
 @pytest.mark.parametrize("filename", ("Dockerfile", "Dockerfile.lambda"))
 def test_external_build_images_are_digest_pinned(filename):
     content = (ROOT / "docker" / filename).read_text()

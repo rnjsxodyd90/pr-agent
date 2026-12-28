@@ -505,7 +505,10 @@ def convert_to_markdown_v2(output_data: dict,
                         end_line = _as_line(issue.get('end_line')) or start_line
                         valid_lines = 0 < start_line <= end_line
                         file_line = f"{relevant_file}:{start_line}-{end_line}" if relevant_file and valid_lines else ""
-                        file_line_suffix = f" <em>{file_line}</em>" if file_line else ""
+                        file_line_suffix = (
+                            (f" <em>{file_line}</em>" if gfm_supported else f" *{file_line}*")
+                            if file_line else ""
+                        )
                         if git_provider and valid_lines:
                             reference_link = git_provider.get_line_link(relevant_file, start_line, end_line)
                         else:

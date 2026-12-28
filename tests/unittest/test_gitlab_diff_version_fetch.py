@@ -35,3 +35,34 @@ def test_get_relevant_diff_fetches_only_latest_diff_version():
     assert provider.get_relevant_diff("src/app.py", "hello") is latest_diff
 
     list_diffs.assert_called_once_with(page=1, per_page=1, get_all=False)
+
+
+def test_get_relevant_diff_uses_the_reviewed_version_from_history():
+    latest = SimpleNamespace(base_commit_sha="new-base", start_commit_sha="new-start", head_commit_sha="new-head")
+    reviewed = SimpleNamespace(base_commit_sha="base", start_commit_sha="start", head_commit_sha="head")
+    provider = GitLabProvider.__new__(GitLabProvider)
+    provider.diff_files = []
+    provider._diff_mr_refs = {"base_sha": "base", "start_sha": "start", "head_sha": "head"}
+    provider.mr = SimpleNamespace(diffs=SimpleNamespace(list=Mock(side_effect=[[latest], [reviewed]])))
+
+    assert provider.get_relevant_diff("app.py", "new") is reviewed
+
+
+def test_get_relevant_diff_returns_none_when_no_diff_version_matches():
+    latest = SimpleNamespace(base_commit_sha="new-base", start_commit_sha="new-start", head_commit_sha="new-head")
+    provider = GitLabProvider.__new__(GitLabProvider)
+    provider.diff_files = []
+    provider._diff_mr_refs = {"base_sha": "base", "start_sha": "start", "head_sha": "head"}
+    provider.mr = SimpleNamespace(diffs=SimpleNamespace(list=Mock(side_effect=[[latest], []])))
+
+    assert provider.get_relevant_diff("app.py", "new") is None
+
+
+def test_get_relevant_diff_uses_current_diff_when_source_head_is_unchanged():
+    latest = SimpleNamespace(base_commit_sha="new-base", start_commit_sha="new-start", head_commit_sha="head")
+    provider = GitLabProvider.__new__(GitLabProvider)
+    provider.diff_files = []
+    provider._diff_mr_refs = {"base_sha": "old-base", "start_sha": "old-start", "head_sha": "head"}
+    provider.mr = SimpleNamespace(diffs=SimpleNamespace(list=Mock(return_value=[latest])))
+
+    assert provider.get_relevant_diff("app.py", "new") is latest

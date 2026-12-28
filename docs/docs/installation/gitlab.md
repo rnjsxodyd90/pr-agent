@@ -203,7 +203,7 @@ Polling is a **separate, optional process** — the `gitlab_polling` Docker targ
 ### How polling works
 
 - Every `polling_interval` seconds (default 30), the poller lists the **open** merge requests of every configured project.
-- MRs whose `updated_at` didn't change since the last cycle are skipped (a new comment always bumps `updated_at`), so idle MRs cost no API calls.
+- Every open MR's discussions are scanned each cycle. This also detects comments added while `updated_at` touches are throttled, or a deleted comment replaced by a new one without changing `user_notes_count`.
 - New command comments (body starting with `/`, e.g. `/review`, `/describe`, `/ask`) are delivered to PR-Agent exactly as if a webhook had delivered them, including the eyes reaction on pickup.
 - A successfully processed comment gets a ✅ (`white_check_mark`) reaction from the bot. A failed comment keeps only the 👀 and is retried up to `polling_max_comment_retries` times; after that it stays marked — delete the 👀 reaction on the MR to re-queue it.
 - Because the dedup marker lives on the comment itself (not on disk), a comment already delivered via webhook is never re-delivered by the poller and vice versa. Both transports may run at the same time safely.
@@ -211,17 +211,21 @@ Polling is a **separate, optional process** — the `gitlab_polling` Docker targ
 
 ### Auto-review behavior
 
-The poller tracks every open MR's head SHA and draft flag in a per-project state file under `polling_data_dir`:
+The poller tracks every open MR's head SHA, draft flag, and target branch in a per-project state file under `polling_data_dir`:
 
 - **First-ever poll cycle** records all currently open MRs without reviewing them, so existing MRs are never reviewed retroactively.
-- **Newly seen MRs** (opened — or reopened — after that first cycle) trigger `gitlab.pr_commands`, unless they are drafts or authored by a bot (per `config.bot_user_indicators`).
+- **Newly seen MRs** (opened — or reopened — after that first cycle) run `gitlab.pr_commands`, unless authored by a bot (per `config.bot_user_indicators`). New draft MRs follow the same `gitlab.feedback_on_draft_pr` gate as webhook-opened drafts.
 - **Push-triggered reviews** (head SHA changed between cycles) run `gitlab.push_commands` only if `gitlab.handle_push_trigger = true`.
-- **Draft MRs** fire nothing while draft; flipping a draft to ready triggers `gitlab.pr_commands`, matching the webhook's draft-ready behavior.
+- **Target-branch changes** revoke PR-Agent's prior approval without running commands, including when push triggers are disabled or the MR author is a bot.
+- **Draft MRs** receive automatic feedback while draft when `gitlab.feedback_on_draft_pr = true`;
+  their SHA changes run push-triggered reviews. Flipping a draft to ready triggers
+  `gitlab.pr_commands` only when draft feedback is disabled; otherwise only the push-triggered half
+  of that transition runs.
 - **Closed MRs** are pruned from state each cycle, so reopening an MR treats it as new.
 
 ### Configuration
 
-Add the following keys under the `[gitlab]` section of your configuration file (for example, `.pr_agent.toml`):
+Add the following keys under the `[gitlab]` section of the **host configuration**. These are host-only settings; a reviewed repository's `.pr_agent.toml` or comment arguments cannot select polling projects, state paths, or retry policy:
 
 ```toml
 [gitlab]

@@ -69,6 +69,7 @@ from .git_provider import (
     GitProvider,
     IncompletePullRequestFilesError,
     IncrementalPR,
+    LocalReviewBranches,
     PRCommit,
     cache_languages,
     commit_patch_fingerprint,
@@ -1949,6 +1950,24 @@ class GithubProvider(GitProvider):
     def get_languages(self):
         languages = self._get_repo().get_languages()
         return languages
+
+    def get_local_review_branches(self) -> LocalReviewBranches:
+        head_repo = getattr(self.pr.head, "repo", None)
+        base_repo = getattr(self.pr.base, "repo", None) or self._get_repo()
+        # base.sha can trail target-only pushes; validate the same live ref we fetch.
+        target_head = base_repo.get_branch(self.pr.base.ref)
+        return LocalReviewBranches(
+            source_repository_url=(
+                getattr(head_repo, "clone_url", None) or self.get_git_repo_url(self.pr_url)
+            ),
+            source_branch=self.pr.head.ref,
+            target_repository_url=(
+                getattr(base_repo, "clone_url", None) or self.get_git_repo_url(self.pr_url)
+            ),
+            target_branch=self.pr.base.ref,
+            expected_source_sha=self.pr.head.sha,
+            expected_target_sha=target_head.commit.sha,
+        )
 
     def get_pr_branch(self):
         return self.pr.head.ref
